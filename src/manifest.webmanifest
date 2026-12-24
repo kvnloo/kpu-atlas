@@ -1,0 +1,9 @@
+{
+  "name": "KPU Atlas — Spatial Silicon Explorer",
+  "short_name": "KPU Atlas",
+  "description": "Interactive 3D KPU spatial silicon, kpu-sim trace playback, and edge ASIC mission explorer.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#05080f",
+  "theme_color": "#05080f"
+}

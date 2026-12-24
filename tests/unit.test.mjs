@@ -16,6 +16,13 @@ import {
   TRACE_SCORECARD_DATA,
 } from '../src/lib/physics-models.js';
 import { loadKnowledge } from '../tools/content.mjs';
+import { SPECIMEN_CATALOG, organizeSpecimens, specimenById } from '../src/data/kpu-catalog.js';
+import { buildSpecimenGraph, buildStageDetailGraph, applyTraceSampleToGraph } from '../src/data/kpu-graphs.js';
+import { computeMatrixStats, cellInfoAt } from '../src/data/kpu-components.js';
+import { stepSpring, chooseSwipeSnap, computeSnaps, rubberBand } from '../src/ui/sheet.js';
+import { defaultBrowserSound, buildHapticEvent } from '../src/ui/haptics.js';
+import { defaultHintsState, markHintDone, selectActiveHint, hintsProgress } from '../src/ui/hints.js';
+import { terrainReading, OUTLIER_SIGMA } from '../src/ui/terrain-read.js';
 
 const ROOT = new URL('..', import.meta.url);
 
@@ -147,4 +154,77 @@ test('Repository source and content contain zero private identifiers or secrets'
 
   walk(new URL('src', ROOT).pathname);
   walk(new URL('content', ROOT).pathname);
+});
+
+test('v2 specimen catalog filtering, sorting, and power-tier dimming work cleanly', () => {
+  assert.equal(SPECIMEN_CATALOG.length, 6);
+  const lowPower = organizeSpecimens(SPECIMEN_CATALOG, { sort: 'power', powerTier: '2w' });
+  assert.equal(lowPower[0].id, 'glasses-asic');
+  assert.equal(lowPower[0].exceedsTier, false);
+  const kpuCompare = lowPower.find((x) => x.id === 'kpu-compare');
+  assert.equal(kpuCompare.exceedsTier, true);
+
+  const aerialOnly = organizeSpecimens(SPECIMEN_CATALOG, { tag: 'aerial' });
+  assert.equal(aerialOnly.length, 1);
+  assert.equal(aerialOnly[0].id, 'drone-asic');
+  assert.equal(specimenById('unknown-id').id, 'kpu-t256');
+});
+
+test('v2 3D pipeline and stage-detail graphs supply signed weights, boundary mix/collect, and colored cables', () => {
+  for (const spec of SPECIMEN_CATALOG) {
+    const g = buildSpecimenGraph(spec.id);
+    assert.equal(g.mode, 'model');
+    assert.equal(g.layerCount, spec.stages.length);
+    assert.ok(g.cables.length >= spec.stages.length * 4);
+    for (let s = 1; s <= spec.stages.length; s++) {
+      const d = buildStageDetailGraph(spec.id, s);
+      assert.equal(d.mode, 'layer');
+      const ids = new Set(d.plates.map((p) => p.id));
+      assert.ok(ids.has('mix') && ids.has('collect'), `Stage ${s} of ${spec.id} missing mix/collect boundary plates`);
+      assert.ok(d.cables.length >= 4, `Stage ${s} of ${spec.id} missing internal cables`);
+      for (const p of d.plates) {
+        assert.ok(p.weights instanceof Int8Array && p.weights.length === p.rows * p.cols);
+        const stats = computeMatrixStats(p.weights, p.scale || 1);
+        assert.ok(stats.rmsRaw > 0 && stats.peakSigma >= OUTLIER_SIGMA, `Plate ${p.id} should include a >=3σ peak for Bars & Sinks`);
+      }
+    }
+  }
+  const detail = buildStageDetailGraph('kpu-t256', 4);
+  const probe = cellInfoAt(detail.plates[1], 3, 4);
+  assert.equal(probe.positBits.length, 8);
+
+  const scene = JSON.parse(readFileSync(new URL('assets/scene.json', ROOT), 'utf8'));
+  const activity = JSON.parse(readFileSync(new URL('assets/activity.json', ROOT), 'utf8'));
+  const model = makeModel(scene, activity);
+  const g = buildSpecimenGraph('kpu-t256');
+  applyTraceSampleToGraph(g, model.sample(700000));
+  assert.ok(g.plates.some((p) => p.activeCells?.size > 0));
+});
+
+test('v2 Music Glide sheet spring physics, haptics default-on sound, Discovery Coach, and terrainReading', () => {
+  const snaps = computeSnaps({ H: 844, W: 390, peekH: 152, sat: 0, sab: 0, topLimit: 58 });
+  assert.ok(snaps.full < snaps.half && snaps.half < snaps.peek);
+  assert.equal(chooseSwipeSnap({ y: snaps.peek - 70, s0: snaps.peek, v: -600, snaps, current: 'peek' }), 'half');
+  const sh = { y: snaps.peek, v: 0 };
+  for (let i = 0; i < 60; i++) stepSpring(sh, snaps.half, 1 / 60, false);
+  assert.ok(Math.abs(sh.y - snaps.half) < 2, `Spring did not converge: y=${sh.y}, goal=${snaps.half}`);
+  assert.ok(Math.abs(rubberBand(80, 220)) < 80);
+
+  assert.equal(defaultBrowserSound(null), true, 'Tactile micro-sound should default ON');
+  const ev = buildHapticEvent('drillIn');
+  assert.equal(ev.kind, 'drillIn');
+
+  let hs = defaultHintsState();
+  assert.equal(selectActiveHint(hs, { view: 'model', sheetSnap: 'peek' })?.id, 'orbit');
+  hs = markHintDone(hs, 'orbit', null).state;
+  assert.equal(selectActiveHint(hs, { view: 'model', sheetSnap: 'peek' })?.id, 'unfold');
+  assert.equal(hintsProgress(hs).completed, 1);
+
+  const rd = terrainReading({ raw: 118, rms: 34, isInt8: true, row: 2, col: 5 });
+  assert.equal(rd.kind, 'bar');
+  assert.equal(rd.outlier, true);
+  assert.ok(rd.sigma >= 3);
+  const sink = terrainReading({ raw: -90, rms: 34, isInt8: true, row: 1, col: 3 });
+  assert.equal(sink.kind, 'sink');
+  assert.equal(sink.outlier, false);
 });

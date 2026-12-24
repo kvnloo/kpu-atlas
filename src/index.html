@@ -1,63 +1,160 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#070a11">
-  <title>KPU Atlas — Interactive Spatial Dataflow &amp; Custom-ASIC Explorer</title>
-  <meta name="description" content="Explore a cycle-accurate 3D Knowledge Processing Unit, learn domain-flow architecture and posit arithmetic interactively, and simulate battery-constrained custom ASIC missions for drones and embodied robots.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070a11'/%3E%3Crect x='6' y='6' width='8' height='8' rx='2' fill='%23d7b986'/%3E%3Crect x='18' y='6' width='8' height='8' rx='2' fill='%235be9d6'/%3E%3Crect x='6' y='18' width='8' height='8' rx='2' fill='%235be9d6'/%3E%3Crect x='18' y='18' width='8' height='8' rx='2' fill='%23d7b986'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./app.css">
-</head>
-<body data-mode="chip">
-  <header class="topbar" role="banner">
-    <a class="brand" href="#chip" aria-label="KPU Atlas home">
-      <span class="brand-mark" aria-hidden="true">
-        <i></i><i></i><i></i><i></i>
-      </span>
-      <span class="brand-text">
-        <strong>KPU Atlas</strong>
-        <small>Spatial Dataflow · Custom Silicon</small>
-      </span>
-    </a>
+<html lang="en" data-theme="obsidian" data-text-scale="default" data-contrast="normal" data-handedness="center" data-touch-size="standard">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#05080f" />
+    <meta name="color-scheme" content="dark" />
+    <title>KPU Atlas — Interactive 3D Spatial Silicon &amp; Edge ASIC Explorer</title>
+    <meta
+      name="description"
+      content="Explore real kpu-sim dataflow silicon, custom edge ASICs for drones, AR glasses, rovers, and CubeSats in interactive 3D with signed weight heatmaps and 3D Bars & Sinks."
+    />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2305080f'/%3E%3Crect x='5' y='5' width='22' height='22' rx='5' fill='none' stroke='%23d7b986' stroke-width='2'/%3E%3Crect x='11' y='11' width='10' height='10' rx='2' fill='%23d7b986'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <div id="app" data-sheet="peek">
+      <header class="navbar">
+        <div class="nav-left">
+          <button type="button" class="brand" id="btn-brand-home" aria-label="KPU Atlas home">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-copy">
+              <strong class="brand-name">KPU Atlas</strong>
+              <span class="brand-sub" id="brand-sub">Spatial Silicon</span>
+            </span>
+          </button>
+        </div>
 
-    <nav class="mode-nav" aria-label="Atlas sections">
-      <button type="button" class="mode-btn" data-nav="chip" aria-current="page">3D Chip</button>
-      <button type="button" class="mode-btn" data-nav="learn">Learn</button>
-      <button type="button" class="mode-btn" data-nav="apps">Applications</button>
-      <button type="button" class="mode-btn" data-nav="traces">Traces</button>
-      <button type="button" class="mode-btn" data-nav="knowledge">Knowledge</button>
-    </nav>
+        <div class="nav-center" id="nav-crumb" aria-live="polite"></div>
 
-    <div class="top-actions">
-      <button type="button" id="sound-btn" class="icon-pill" aria-pressed="false" aria-label="Toggle tactile audio feedback" title="Tactile sound">
-        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 8v4h3.5L11 16V4L6.5 8H3zm10.5 2a3 3 0 0 0-1.5-2.6v5.2A3 3 0 0 0 13.5 10z" fill="currentColor"/></svg>
-        <span>Sound</span>
-      </button>
-      <button type="button" id="share-btn" class="icon-pill" aria-label="Copy link to current view" title="Copy deep link">
-        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M12.5 3.5a3.5 3.5 0 0 1 2.48 5.98l-2 2a3.5 3.5 0 0 1-4.95 0l.88-.88a2.25 2.25 0 0 0 3.18 0l2-2a2.25 2.25 0 1 0-3.18-3.18l-.8.8-.88-.88.8-.8A3.49 3.49 0 0 1 12.5 3.5zm-5 13a3.5 3.5 0 0 1-2.48-5.98l2-2a3.5 3.5 0 0 1 4.95 0l-.88.88a2.25 2.25 0 0 0-3.18 0l-2 2a2.25 2.25 0 1 0 3.18 3.18l.8-.8.88.88-.8.8A3.49 3.49 0 0 1 7.5 16.5z" fill="currentColor"/></svg>
-        <span id="share-label">Share</span>
-      </button>
-      <a class="icon-pill" href="https://github.com/kvnloo/kpu-atlas" target="_blank" rel="noopener noreferrer" aria-label="Open KPU Atlas GitHub repository">
-        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 2a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.35c-2.23.48-2.7-1.08-2.7-1.08-.36-.93-.89-1.18-.89-1.18-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.88 3.75-3.67 3.95.29.25.54.73.54 1.48v2.2c0 .21.14.46.55.38A8 8 0 0 0 10 2z" fill="currentColor"/></svg>
-        <span>GitHub</span>
-      </a>
+        <div class="nav-right">
+          <button
+            type="button"
+            class="nav-icon-btn desktop-only"
+            id="btn-share"
+            data-popup="share"
+            aria-expanded="false"
+            aria-label="Share current 3D view"
+            title="Share view"
+          ></button>
+          <button
+            type="button"
+            class="nav-icon-btn"
+            id="btn-sound"
+            aria-pressed="true"
+            aria-label="Toggle tactile sound"
+            title="Tactile sound"
+          ></button>
+          <button
+            type="button"
+            class="nav-icon-btn"
+            id="btn-settings"
+            aria-label="Settings and Phone Accessibility"
+            title="Settings &amp; Accessibility (,)"
+          ></button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage" aria-label="3D hardware stage">
+          <div class="stage-top">
+            <button type="button" class="stage-back" id="stage-back" hidden aria-label="Step back up"></button>
+            <button
+              type="button"
+              class="stage-pill"
+              id="stage-specimen-pill"
+              data-popup="models"
+              aria-expanded="false"
+              aria-label="Switch KPU silicon specimen"
+            >
+              <span class="pill-dot" id="stage-pill-dot"></span>
+              <span class="pill-label" id="stage-pill-label">KPU-T256</span>
+              <span class="pill-meta" id="stage-pill-meta">12 W</span>
+            </button>
+            <button
+              type="button"
+              class="stage-context-pill"
+              id="stage-context-pill"
+              data-popup="stages"
+              aria-expanded="false"
+              aria-label="Jump to silicon stage"
+            ></button>
+          </div>
+
+          <div id="viewport" class="viewport" tabindex="0" aria-label="Interactive 3D KPU silicon model">
+            <canvas></canvas>
+            <div class="labels"></div>
+            <div class="hover" hidden></div>
+          </div>
+
+          <div class="stage-foot" id="stage-foot">
+            <div class="first-time-hint" id="first-time-hint" hidden role="status" aria-live="polite"></div>
+
+            <div class="thumb-dock" id="thumb-dock" role="toolbar" aria-label="3D stage controls">
+              <button
+                type="button"
+                class="dock-btn dock-filter"
+                id="btn-filter"
+                data-popup="models"
+                aria-expanded="false"
+                aria-label="Filter and pick KPU silicon specimens"
+                title="Silicon &amp; ASIC Filter (M)"
+              ></button>
+              <span class="dock-sep" aria-hidden="true"></span>
+              <button type="button" class="dock-btn" id="btn-zoom-out" aria-label="Zoom out" title="Zoom out (-)"></button>
+              <button type="button" class="dock-btn" id="btn-zoom-in" aria-label="Zoom in" title="Zoom in (+)"></button>
+              <button type="button" class="dock-btn" id="btn-center" aria-label="Center 3D view" title="Center camera (R)"></button>
+              <button
+                type="button"
+                class="dock-btn"
+                id="btn-terrain"
+                aria-pressed="false"
+                aria-label="Toggle 3D Bars and Sinks"
+                title="3D Bars &amp; Sinks (T)"
+              ></button>
+              <button
+                type="button"
+                class="dock-btn"
+                id="btn-fullscreen"
+                aria-pressed="false"
+                aria-label="Toggle focus fullscreen"
+                title="Focus mode (F)"
+              ></button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sheet" id="sheet" data-snap="peek" aria-label="Silicon inspector sheet">
+          <div class="sheet-chrome" id="sheet-chrome">
+            <div class="sheet-grab" id="sheet-grab" role="button" tabindex="0" aria-label="Drag or tap to resize sheet">
+              <i></i>
+            </div>
+            <div class="sheet-head" id="sheet-head">
+              <div class="sheet-head-copy">
+                <span class="sheet-kicker" id="sheet-kicker">KPU-T256 · Pipeline</span>
+                <strong class="sheet-title" id="sheet-title">6 Silicon Stages · 12 W</strong>
+              </div>
+              <button type="button" class="sheet-snap-btn" id="sheet-snap-btn" aria-label="Toggle sheet height"></button>
+            </div>
+            <div class="depth-reel" id="depth-reel" role="tablist" aria-label="Silicon pipeline stages"></div>
+            <div class="sheet-tabs" id="sheet-tabs" role="tablist" aria-label="Inspector sections">
+              <button type="button" class="sheet-tab active" data-tab="stage" role="tab" aria-selected="true">Stage</button>
+              <button type="button" class="sheet-tab" data-tab="trace" role="tab" aria-selected="false">Trace</button>
+              <button type="button" class="sheet-tab" data-tab="missions" role="tab" aria-selected="false">Missions</button>
+              <button type="button" class="sheet-tab" data-tab="learn" role="tab" aria-selected="false">Learn</button>
+            </div>
+          </div>
+          <div class="sheet-body" id="sheet-body" tabindex="0"></div>
+        </aside>
+      </main>
     </div>
-  </header>
 
-  <main id="app-root" class="app-root">
-    <section id="view-chip" class="view view-chip is-active" aria-label="3D KPU Chip Simulator"></section>
-    <section id="view-learn" class="view view-scroll" aria-label="Interactive First-Principles Curriculum" hidden></section>
-    <section id="view-apps" class="view view-scroll" aria-label="Custom-ASIC Applications Lab" hidden></section>
-    <section id="view-traces" class="view view-scroll" aria-label="Real kpu-sim Trace Comparator" hidden></section>
-    <section id="view-knowledge" class="view view-knowledge" aria-label="Curated KPU Research Atlas" hidden></section>
-  </main>
+    <div id="popover-backdrop" class="popover-backdrop" hidden></div>
+    <div id="popover" class="popover" hidden></div>
+    <dialog id="modal" class="modal" aria-label="Settings and Phone Accessibility"></dialog>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-
-  <script type="module" src="./app.js"></script>
-</body>
+    <script type="module" src="./app.js"></script>
+  </body>
 </html>

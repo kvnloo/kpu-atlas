@@ -1,13 +1,12 @@
-// Real-Chrome Playwright E2E visual & interaction audit across desktop, tablet, and mobile.
+// Real-Chrome Playwright E2E + high-res multi-viewport screenshot audit for KPU Atlas v2.
 import http from 'node:http';
-import { readFileSync, existsSync, mkdirSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
-import assert from 'node:assert/strict';
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname);
+const ROOT = new URL('..', import.meta.url).pathname;
 const DIST = join(ROOT, 'dist');
-const SHOTS = join(ROOT, 'e2e-shots');
+const SHOTS = join(ROOT, 'screenshots');
 mkdirSync(SHOTS, { recursive: true });
 
 const MIME = {
@@ -15,236 +14,239 @@ const MIME = {
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.glb': 'model/gltf-binary',
-  '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.svg': 'image/svg+xml',
 };
 
 function startServer() {
-  return new Promise((resolveServer) => {
+  return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const cleanPath = (req.url || '/').split('?')[0];
       const rel = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');
-      const filePath = join(DIST, rel);
-      if (!filePath.startsWith(DIST) || !existsSync(filePath)) {
+      const full = join(DIST, rel);
+      if (!existsSync(full) || statSync(full).isDirectory()) {
         res.writeHead(404);
         res.end('Not found');
         return;
       }
-      res.writeHead(200, { 'Content-Type': MIME[extname(filePath)] || 'application/octet-stream' });
-      res.end(readFileSync(filePath));
+      res.writeHead(200, { 'Content-Type': MIME[extname(full)] || 'application/octet-stream' });
+      createReadStream(full).pipe(res);
     });
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
-      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
+      resolve({ server, url: `http://127.0.0.1:${port}/` });
     });
   });
 }
 
-async function checkNoOverflow(page, label) {
-  const { scrollW, innerW } = await page.evaluate(() => ({
-    scrollW: document.documentElement.scrollWidth,
-    innerW: window.innerWidth,
-  }));
-  assert.ok(scrollW <= innerW + 1, `${label}: horizontal overflow detected (${scrollW}px > ${innerW}px)`);
+function assert(cond, msg) {
+  if (!cond) throw new Error(`E2E ASSERTION FAILED: ${msg}`);
 }
 
-async function main() {
-  const { server, baseUrl } = await startServer();
-  const executablePath = existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined;
+async function run() {
+  const { server, url } = await startServer();
   const browser = await chromium.launch({
-    executablePath,
+    executablePath: existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined,
     headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-webgl',
-      '--ignore-gpu-blocklist',
-    ],
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--mute-audio'],
   });
 
-  const consoleErrors = [];
-  const pageErrors = [];
-  const failedRequests = [];
-
-  try {
-    // ------------------------------------------------------------------
-    // 1. DESKTOP (1440x900) FULL INTERACTION AUDIT
-    // ------------------------------------------------------------------
-    const deskCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-    const page = await deskCtx.newPage();
+  const errors = [];
+  const attachErrorListeners = (page, label) => {
     page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
+      if (msg.type() === 'error') errors.push(`[${label} console.error] ${msg.text()}`);
     });
-    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('pageerror', (err) => errors.push(`[${label} pageerror] ${err.message}`));
     page.on('response', (res) => {
-      if (res.status() >= 400 && res.url().startsWith(baseUrl)) {
-        failedRequests.push(`${res.status()} ${res.url()}`);
+      if (res.status() >= 400 && !res.url().includes('favicon.ico')) {
+        errors.push(`[${label} HTTP ${res.status()}] ${res.url()}`);
       }
     });
+  };
 
-    // Mode 1: 3D Chip
-    await page.goto(`${baseUrl}/#chip`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => Boolean(window.__kpu) && document.querySelector('.chip-load')?.hidden === true, {
-      timeout: 25000,
+  try {
+    // ── 1. MOBILE (390×844 @ 2x) ──
+    const mobCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+      isMobile: true,
     });
-    await page.waitForTimeout(700);
-    await checkNoOverflow(page, 'desktop #chip');
+    const mob = await mobCtx.newPage();
+    attachErrorListeners(mob, 'mobile');
+    await mob.goto(url, { waitUntil: 'networkidle' });
+    await mob.waitForFunction(() => window.__kpuAtlas?.getState()?.kbCount === 115, { timeout: 10000 });
+    await mob.waitForTimeout(700);
 
-    // Click Lift layers
-    const explodeBtn = page.locator('#btn-lift');
-    await explodeBtn.click();
-    await page.waitForTimeout(450);
-    assert.equal(await explodeBtn.getAttribute('aria-pressed'), 'true');
-    await explodeBtn.click();
-    await page.waitForTimeout(350);
-
-    // Open first timeline lane & assert zero overlap between .glane-head and .glane-canvas-box
-    const firstHead = page.locator('.glane-head').first();
-    await firstHead.click();
-    await page.waitForTimeout(250);
-    const laneOverlap = await page.evaluate(() => {
-      const head = document.querySelector('.glane.is-open .glane-head')?.getBoundingClientRect();
-      const box = document.querySelector('.glane.is-open .glane-canvas-box')?.getBoundingClientRect();
-      if (!head || !box) return { ok: false, reason: 'missing lane elements' };
-      return { ok: head.bottom <= box.top + 1.5, headBottom: head.bottom, boxTop: box.top };
+    const mobBoot = await mob.evaluate(() => {
+      const st = window.__kpuAtlas.getState();
+      const navButtons = [...document.querySelectorAll('.navbar button')].filter((b) => b.offsetParent !== null).length;
+      const dockRect = document.querySelector('#thumb-dock').getBoundingClientRect();
+      const sheetRect = document.querySelector('#sheet').getBoundingClientRect();
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+      const hintVisible = !document.querySelector('#first-time-hint').hidden;
+      const minDockTap = Math.min(
+        ...[...document.querySelectorAll('#thumb-dock .dock-btn')].map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)),
+      );
+      return {
+        st,
+        navButtons,
+        dockBottom: Math.round(dockRect.bottom),
+        sheetTop: Math.round(sheetRect.top),
+        overflow,
+        hintVisible,
+        minDockTap: Math.round(minDockTap),
+      };
     });
-    assert.ok(laneOverlap.ok, `Timeline lane header overlaps bar canvas: ${JSON.stringify(laneOverlap)}`);
+    console.log('Mobile boot:', JSON.stringify(mobBoot));
+    assert(mobBoot.st.backend === 'webgl2', `Expected webgl2, got ${mobBoot.st.backend}`);
+    assert(mobBoot.st.kbCount === 115, `Expected 115 KB items, got ${mobBoot.st.kbCount}`);
+    assert(!mobBoot.overflow, 'Mobile horizontal overflow detected');
+    assert(mobBoot.navButtons <= 3, `Too many navbar buttons on mobile: ${mobBoot.navButtons}`);
+    assert(mobBoot.minDockTap >= 44, `Dock button smaller than 44px: ${mobBoot.minDockTap}px`);
+    assert(mobBoot.dockBottom <= mobBoot.sheetTop + 2, `Bottom dock overlaps sheet (${mobBoot.dockBottom} > ${mobBoot.sheetTop})`);
+    await mob.screenshot({ path: join(SHOTS, 'mobile-landing.png') });
 
-    // Inspect a 3D chip part & verify educational inspector renders
-    const chipState = await page.evaluate(() => {
-      window.__kpu.setTimeNs(680);
-      window.__kpu.selectPart('PE cf[0]');
-      return window.__kpu.getState();
+    // Open Focus-Blur Pop-up Filter from bottom dock
+    await mob.click('#btn-filter');
+    await mob.waitForTimeout(350);
+    const filterCheck = await mob.evaluate(() => ({
+      focusClass: document.body.classList.contains('has-model-focus'),
+      popVisible: !document.querySelector('#popover').hidden,
+      rows: document.querySelectorAll('.pop-spec-row').length,
+      dockVisible: !!document.querySelector('.pop-dock')?.getBoundingClientRect().height,
+    }));
+    console.log('Mobile filter:', JSON.stringify(filterCheck));
+    assert(filterCheck.focusClass && filterCheck.popVisible && filterCheck.rows === 6 && filterCheck.dockVisible, 'Focus-blur filter popup failed');
+    await mob.screenshot({ path: join(SHOTS, 'mobile-filter.png') });
+
+    // Filter to Drone & select Drone ASIC
+    await mob.click('[data-picker-tag="aerial"]');
+    await mob.waitForTimeout(200);
+    const aerialCount = await mob.locator('.pop-spec-row').count();
+    assert(aerialCount === 1, `Expected 1 drone specimen after filter, got ${aerialCount}`);
+    await mob.click('.pop-spec-row[data-val="drone-asic"]');
+    await mob.waitForTimeout(550);
+
+    // Unfold Stage 04 via depth reel & expand sheet to half
+    await mob.click('[data-reel-stage="4"]');
+    await mob.waitForTimeout(750);
+    await mob.evaluate(() => window.__kpuAtlas.snapSheet('half'));
+    await mob.waitForTimeout(450);
+    await mob.screenshot({ path: join(SHOTS, 'mobile-unfold.png') });
+
+    // Level-3 Component Deep-Dive + Interactive Heatmap + 3D Bars & Sinks
+    await mob.click('[data-pick-part="pe-weights"]');
+    await mob.waitForTimeout(600);
+    const hasHeatmap = await mob.locator('#comp-heatmap').isVisible();
+    assert(hasHeatmap, 'Level-3 component heatmap not visible');
+    // Tap inside the heatmap to probe a cell
+    const hmBox = await mob.locator('#comp-heatmap').boundingBox();
+    await mob.mouse.click(hmBox.x + hmBox.width * 0.35, hmBox.y + hmBox.height * 0.42);
+    await mob.waitForTimeout(150);
+    const probeText = await mob.locator('#comp-probe-readout').textContent();
+    assert(probeText.includes('Posit8'), `Expected Posit8 cell readout, got: ${probeText}`);
+
+    // Toggle 3D Bars & Sinks + collapse sheet to peek so 3D bars shine clearly!
+    await mob.click('[data-toggle-terrain]');
+    await mob.evaluate(() => window.__kpuAtlas.snapSheet('peek'));
+    await mob.waitForFunction(() => window.__kpuAtlas.getState().terrainActive, { timeout: 8000 });
+    await mob.waitForTimeout(450);
+    const terrainActive = await mob.evaluate(() => window.__kpuAtlas.getState().terrainActive);
+    assert(terrainActive, '3D Bars & Sinks did not activate');
+    await mob.screenshot({ path: join(SHOTS, 'mobile-component-3d.png') });
+
+    // Verify Trace, Missions, and Learn tabs on mobile
+    await mob.evaluate(() => window.__kpuAtlas.snapSheet('half'));
+    await mob.click('.sheet-tab[data-tab="trace"]');
+    await mob.waitForTimeout(250);
+    assert((await mob.locator('.trace-clock').textContent()).includes('ns'), 'Trace clock missing');
+    await mob.click('.sheet-tab[data-tab="missions"]');
+    await mob.waitForTimeout(250);
+    assert((await mob.locator('.posit-readout').textContent()).includes('Posit<8,2>'), 'Posit lab missing');
+    await mob.click('.sheet-tab[data-tab="learn"]');
+    await mob.waitForTimeout(250);
+    await mob.fill('#kb-search-input', 'writeback');
+    await mob.waitForTimeout(200);
+    const searchHits = await mob.locator('[data-open-note]').count();
+    assert(searchHits >= 1, 'Knowledge search returned zero results for writeback');
+
+    // Open Settings & Phone Accessibility modal + test Large / High contrast / Right thumb / Comfort 52px
+    await mob.click('#btn-settings');
+    await mob.waitForTimeout(300);
+    await mob.click('[data-pref-key="textScale"][data-pref-val="large"]');
+    await mob.click('[data-pref-key="handedness"][data-pref-val="right"]');
+    await mob.click('[data-pref-key="touchSize"][data-pref-val="comfort"]');
+    await mob.waitForTimeout(250);
+    const a11yCheck = await mob.evaluate(() => ({
+      textScale: document.documentElement.dataset.textScale,
+      handedness: document.documentElement.dataset.handedness,
+      touchSize: document.documentElement.dataset.touchSize,
+    }));
+    console.log('Mobile a11y:', JSON.stringify(a11yCheck));
+    assert(
+      a11yCheck.textScale === 'large' && a11yCheck.handedness === 'right' && a11yCheck.touchSize === 'comfort',
+      'Phone accessibility prefs failed to apply',
+    );
+    await mob.screenshot({ path: join(SHOTS, 'mobile-a11y.png') });
+
+    // ── 2. TABLET (768×1024) ──
+    const tabCtx = await browser.newContext({ viewport: { width: 768, height: 1024 }, deviceScaleFactor: 2, hasTouch: true });
+    const tab = await tabCtx.newPage();
+    await mobCtx.close();
+    attachErrorListeners(tab, 'tablet');
+    await tab.goto(url, { waitUntil: 'networkidle' });
+    await tab.waitForTimeout(600);
+    await tab.evaluate(() => {
+      window.__kpuAtlas.openStage(4);
+      window.__kpuAtlas.snapSheet('half');
     });
-    console.log('Chip 3D state:', JSON.stringify(chipState));
-    assert.equal(chipState.webglAvailable, true, 'Expected live WebGL 3D renderer on desktop Chrome');
-    await page.waitForTimeout(350);
-    const partVisible = await page.locator('.part-card').isVisible();
-    assert.ok(partVisible, 'Part inspector card should be visible after selecting PE cf[0]');
+    await tab.waitForTimeout(700);
+    const tabOverflow = await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    assert(!tabOverflow, 'Tablet horizontal overflow detected');
+    await tab.screenshot({ path: join(SHOTS, 'tablet-unfold.png') });
 
-    await page.screenshot({ path: join(SHOTS, 'chip-desk.png') });
+    // ── 3. DESKTOP (1440×900) ──
+    const deskCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const desk = await deskCtx.newPage();
+    await tabCtx.close();
+    attachErrorListeners(desk, 'desktop');
+    await desk.goto(url, { waitUntil: 'networkidle' });
+    await desk.waitForTimeout(700);
+    const deskCheck = await desk.evaluate(() => ({
+      backend: window.__kpuAtlas.getState().backend,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      sheetWidth: Math.round(document.querySelector('#sheet').getBoundingClientRect().width),
+      stageWidth: Math.round(document.querySelector('.stage').getBoundingClientRect().width),
+    }));
+    console.log('Desktop boot:', JSON.stringify(deskCheck));
+    assert(deskCheck.backend === 'webgl2' && !deskCheck.overflow && deskCheck.sheetWidth >= 380 && deskCheck.stageWidth >= 900, 'Desktop layout invalid');
+    await desk.screenshot({ path: join(SHOTS, 'desktop-landing.png') });
 
-    // Mode 2: Learn
-    await page.goto(`${baseUrl}/#learn/von-neumann`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.lesson-grid');
-    await page.waitForTimeout(300);
-    await checkNoOverflow(page, 'desktop #learn/von-neumann');
-
-    // Test Credit-Flow lesson stepper
-    await page.locator('button[data-lesson="credit-flow"]').click();
-    await page.waitForSelector('#pipe-step');
-    await page.locator('#pipe-step').click();
-    await page.waitForTimeout(150);
-
-    // Test Posits & Quire lab and screenshot it (rich visual showcase)
-    await page.locator('button[data-lesson="posits-quire"]').click();
-    await page.waitForSelector('.bit-strip');
-    await page.waitForTimeout(250);
-    await checkNoOverflow(page, 'desktop #learn/posits-quire');
-    await page.screenshot({ path: join(SHOTS, 'learn-desk.png') });
-
-    // Mode 3: Applications (Drone flagship)
-    await page.goto(`${baseUrl}/#apps/drone`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.compare-cards');
-    await page.waitForTimeout(250);
-    await checkNoOverflow(page, 'desktop #apps/drone');
-    const cardCount = await page.locator('.arch-card').count();
-    assert.equal(cardCount, 3, 'Expected 3 architecture comparison cards');
-    await page.locator('#view-apps .preset-chip').nth(1).click();
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: join(SHOTS, 'apps-drone-desk.png') });
-
-    // Mode 4: Real Traces Comparator
-    await page.goto(`${baseUrl}/#traces/0`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.trace-canvas');
-    await page.waitForTimeout(600);
-    await checkNoOverflow(page, 'desktop #traces/0');
-    assert.equal(await page.locator('.trace-canvas').count(), 2);
-    await page.locator('#view-traces button[data-pair="1"]').click();
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: join(SHOTS, 'traces-desk.png') });
-
-    // Mode 5: Knowledge Atlas
-    await page.goto(`${baseUrl}/#knowledge/what-is-a-kpu`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#kb-canvas');
-    await page.waitForSelector('.kb-body');
-    await page.waitForTimeout(400);
-    await checkNoOverflow(page, 'desktop #knowledge');
-    await page.fill('#kb-search', 'posit');
-    await page.waitForTimeout(250);
-    const matchCount = await page.locator('.kb-list-item').count();
-    assert.ok(matchCount > 0, 'Expected knowledge search for "posit" to return matches');
-    await page.fill('#kb-search', '');
-    await page.waitForTimeout(200);
-    // Click first wikilink inside reader body
-    const firstWiki = page.locator('.kb-body .wikilink').first();
-    const targetId = await firstWiki.getAttribute('data-kb-id');
-    await firstWiki.click();
-    await page.waitForTimeout(300);
-    assert.ok(page.url().includes(targetId), `Expected URL hash to navigate to ${targetId}, got ${page.url()}`);
-    await page.screenshot({ path: join(SHOTS, 'knowledge-desk.png') });
-
+    // Unfold stage 4, select Weights W0, and trigger 3D Bars & Sinks
+    await desk.click('[data-reel-stage="4"]');
+    await desk.waitForTimeout(750);
+    await desk.click('[data-pick-part="pe-weights"]');
+    await desk.waitForTimeout(600);
+    await desk.click('[data-toggle-terrain]');
+    await desk.waitForFunction(() => window.__kpuAtlas.getState().terrainActive, { timeout: 8000 });
+    await desk.waitForTimeout(450);
+    const deskTerrain = await desk.evaluate(() => window.__kpuAtlas.getState().terrainActive);
+    assert(deskTerrain, 'Desktop 3D Bars & Sinks did not activate');
+    await desk.screenshot({ path: join(SHOTS, 'desktop-component-3d.png') });
     await deskCtx.close();
 
-    // ------------------------------------------------------------------
-    // 2. TABLET (768x1024) OVERFLOW CHECK ACROSS ALL 5 MODES
-    // ------------------------------------------------------------------
-    const tabCtx = await browser.newContext({ viewport: { width: 768, height: 1024 }, deviceScaleFactor: 1 });
-    const tabPage = await tabCtx.newPage();
-    tabPage.on('pageerror', (err) => pageErrors.push(`tablet: ${err.message}`));
-    for (const hash of ['#chip', '#learn/von-neumann', '#apps/drone', '#traces/0', '#knowledge/what-is-a-kpu']) {
-      await tabPage.goto(`${baseUrl}/${hash}`, { waitUntil: 'domcontentloaded' });
-      await tabPage.waitForTimeout(550);
-      await checkNoOverflow(tabPage, `tablet ${hash}`);
-    }
-    await tabCtx.close();
-
-    // ------------------------------------------------------------------
-    // 3. MOBILE (390x844) AUDIT & SCREENSHOTS
-    // ------------------------------------------------------------------
-    const mobCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-    const mobPage = await mobCtx.newPage();
-    mobPage.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(`mobile: ${msg.text()}`);
-    });
-    mobPage.on('pageerror', (err) => pageErrors.push(`mobile: ${err.message}`));
-
-    await mobPage.goto(`${baseUrl}/#chip`, { waitUntil: 'domcontentloaded' });
-    await mobPage.waitForFunction(() => Boolean(window.__kpu) && document.querySelector('.chip-load')?.hidden === true, {
-      timeout: 25000,
-    });
-    await mobPage.waitForTimeout(600);
-    await checkNoOverflow(mobPage, 'mobile #chip');
-    await mobPage.screenshot({ path: join(SHOTS, 'chip-mobile.png') });
-
-    await mobPage.goto(`${baseUrl}/#apps/drone`, { waitUntil: 'domcontentloaded' });
-    await mobPage.waitForSelector('.compare-cards');
-    await mobPage.waitForTimeout(300);
-    await checkNoOverflow(mobPage, 'mobile #apps/drone');
-    await mobPage.screenshot({ path: join(SHOTS, 'apps-drone-mobile.png') });
-
-    for (const hash of ['#learn/von-neumann', '#traces/0', '#knowledge/what-is-a-kpu']) {
-      await mobPage.goto(`${baseUrl}/${hash}`, { waitUntil: 'domcontentloaded' });
-      await mobPage.waitForTimeout(450);
-      await checkNoOverflow(mobPage, `mobile ${hash}`);
-    }
-    await mobCtx.close();
-
-    assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('\n')}`);
-    assert.equal(pageErrors.length, 0, `Page errors: ${pageErrors.join('\n')}`);
-    assert.equal(failedRequests.length, 0, `Failed local requests: ${failedRequests.join('\n')}`);
-
-    console.log('E2E audit passed cleanly across 1440×900, 768×1024, and 390×844.');
+    assert(errors.length === 0, `Runtime errors detected:\n${errors.join('\n')}`);
+    console.log('ALL E2E AUDIT ASSERTIONS PASSED (Mobile 390x844, Tablet 768x1024, Desktop 1440x900)!');
   } finally {
     await browser.close();
     server.close();
   }
 }
 
-main().catch((err) => {
+run().catch((err) => {
   console.error(err);
   process.exit(1);
 });
